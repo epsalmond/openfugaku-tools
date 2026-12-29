@@ -167,7 +167,7 @@ stops after step 2."*
   this unit was never written.
 - **P2f — exit = pull the battery.** The camera returns to stock.
 
-### P3 — SD-card Fujimod (SD-boot only) · *no internal writes*
+### P3 — SD-card Fujimod (SD-boot only) · *no internal writes* — **MET 2026-12-29**
 
 - The card is already built: `/tmp/opencode/xm5-sd-card` (`marble_init.bin` + `ffboot.bin` + official
   `FWUP0034.DAT`). Rebuild if needed: `fujimod-sd-card sd-boot-v1-startup xm5-130`.
@@ -175,6 +175,31 @@ stops after step 2."*
   boot** that the boot ROM loads the whole firmware from the card and that nothing is written to
   internal flash.
 - Fujimod state lives as **JSON on the SD** (the repo's safety model), never in internal settings.
+- **Result (2026-12-29) — SD boot verified on the X-M5.** The first cards failed to a black screen;
+  two causes, both fixed:
+  1. The raw `fujimod-sd-card` base is an *unpacked* intermediate — a raw 984 MiB `ffboot.bin` with an
+     empty segment table (count 0 ⇒ the ~5 min raw-read path). The hardware-verified fast card is the
+     **packed sparse** build (928064dc loader + `make_card.py`, flags `0x5`): `ffboot.bin` 35.9 MB,
+     18-segment table, ~6 s boot. Rebuilt at `/tmp/opencode/xm5-sd-card-packed`
+     (`marble_init.bin` 229,376 B sha `4bf2c346…`, `ffboot.bin` 35,946,496 B sha `6fc441cf…`).
+  2. The stock X-M5 loader mounts **FAT32 only** — `x70_fatfs_mount` rejects any `fs_type != FS_FAT32`
+     (`loader/src/fatfs.c`), so the camera's default exFAT can never feed it `ffboot.bin`. The card was
+     reformatted FAT32 (`XM5BOOT`); photos backed up to the Photography drive first. The X-T5 exFAT
+     proof was a *modded* loader (immanuel-lam fork), not stock.
+  With the packed card on FAT32 the camera booted from SD: **green flash** (loader progress blink)
+  then **live view**; the ROM has no flash-fallback, so live view proves the card path. The camera
+  enumerated `04cb:030c` (normal mode) afterwards.
+- **Zero-writes proof (2026-12-29):** after the SD boot, a whole-flash re-read
+  (`/tmp/opencode/xm5-flash-backup-p3/{flash.bin,result.json}`, 134,217,728 B) shows firmware
+  `0ee53160…` and boot-selector Unit-1 `1dba42da…59a` + word `@0x40000` `0xaa1f03e1` **byte-identical**
+  to the December stock record. The only internal-flash change vs the P2e backup is **2,704 bytes of
+  event-log records** (10 boot entries, seq 1115–1124, high region `0x078xxxxx`) — the camera's own
+  boot telemetry, written by `event_log_mark` on *every* boot (SD or flash), not the SD boot rewriting
+  the camera. **Pull the card ⇒ stock.**
+- **Card-filesystem constraint:** SD-boot needs a **FAT32** card; the X-M5 formats its own cards exFAT,
+  so format FAT32 on a computer before an SD-boot card will load.
+- **USB quirk (unrelated to boot):** the monitor blanks while USB is tethered and live view returns on
+  unplug; the camera stays alive in normal mode (`04cb:030c`) either way.
 
 ### P4 — mod prototyping (SD / emulator validated)
 
@@ -208,7 +233,7 @@ stop when uncertain.
 
 - A deep backup (whole flash + memory + boot ROM) exists and verifies. — **met 2026-12-29**: `/tmp/opencode/xm5-flash-backup/flash.bin` (sha `b69eb6bf…`), `/tmp/opencode/xm5-state-dump/{dram.bin,boot-rom.bin,boot-sram.bin}`.
 - The boot-ROM identity is captured ⇒ the emulator boots past "Started".
-- Fujimod boots from SD on real hardware, with state on the card.
+- Fujimod boots from SD on real hardware, with state on the card. — **met 2026-12-29** (P3): SD-boot card verified on the X-M5 (green-flash + live view); zero-writes proof shows firmware + boot selector byte-identical to stock.
 - At any point, pulling the battery returns the camera to stock.
 
 ---
